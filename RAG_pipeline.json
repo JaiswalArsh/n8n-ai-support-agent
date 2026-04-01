@@ -1,0 +1,499 @@
+{
+  "name": "RAG pipeline",
+  "description": "Automated RAG (Retrieval-Augmented Generation) pipeline that watches a Google Drive folder for new documents, downloads and chunks them, generates vector embeddings using Ollama, and stores them in Pinecone. A separate chat-triggered AI agent retrieves context from Pinecone to answer user queries using a local LLM.",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "1_VuxRXZ-95mmyUzm-1V3j9ByeVRec3Fb",
+          "mode": "list",
+          "cachedResultName": "FAQ",
+          "cachedResultUrl": "https://drive.google.com/drive/folders/1_VuxRXZ-95mmyUzm-1V3j9ByeVRec3Fb"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        208
+      ],
+      "id": "5af9cb92-f4bf-4412-b504-68a87bd717df",
+      "name": "Google Drive Trigger",
+      "description": "Entry point of the ingestion pipeline. Polls the designated Google Drive 'FAQ' folder every minute and fires when a new file is created. This ensures the knowledge base stays up-to-date automatically whenever a document is added.",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "MJtwc2by1npknSgF",
+          "name": "arshjaiswal2005@gmail.com"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        224,
+        208
+      ],
+      "id": "1a3ea16f-c305-4d24-8671-687c3ffe6175",
+      "name": "Download file",
+      "description": "Downloads the binary content of the newly detected file from Google Drive using its file ID. The binary output is passed downstream for text extraction and chunking.",
+      "credentials": {
+        "googleDriveOAuth2Api": {
+          "id": "MJtwc2by1npknSgF",
+          "name": "arshjaiswal2005@gmail.com"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "pineconeIndex": {
+          "__rl": true,
+          "value": "demo2",
+          "mode": "list",
+          "cachedResultName": "demo2"
+        },
+        "options": {
+          "pineconeNamespace": "FAQ"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePinecone",
+      "typeVersion": 1.3,
+      "position": [
+        480,
+        0
+      ],
+      "id": "e2310ef0-1b78-4579-b01d-79037b277a27",
+      "name": "Pinecone Vector Store",
+      "description": "Inserts the generated vector embeddings into the Pinecone 'demo2' index under the 'FAQ' namespace. This node is the write end of the RAG pipeline — it persists the document chunks as searchable vectors for later retrieval.",
+      "credentials": {
+        "pineconeApi": {
+          "id": "VQPiZIZj6YbRsN3s",
+          "name": "Demo"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "nomic-embed-text:latest"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        448,
+        224
+      ],
+      "id": "d6cd69f7-638d-4bfe-8c48-9e29004c8744",
+      "name": "Embeddings Ollama",
+      "description": "Generates dense vector embeddings for each text chunk using the 'nomic-embed-text:latest' model running locally via Ollama. These embeddings are fed into the Pinecone Vector Store for semantic indexing.",
+      "credentials": {
+        "ollamaApi": {
+          "id": "AIQMPUAxozJxGldE",
+          "name": "Ollama account Real"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataType": "binary",
+        "textSplittingMode": "custom",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        576,
+        224
+      ],
+      "id": "d6b084b4-ff47-4a57-be9f-9cce321651a4",
+      "name": "Default Data Loader",
+      "description": "Extracts and loads text content from the downloaded binary file (e.g., .docx). Operates in binary mode with custom splitting, making the raw document content available to the text splitter for chunking."
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        656,
+        432
+      ],
+      "id": "99e4e32b-eb60-49ea-9ec7-b972d4a310ba",
+      "name": "Recursive Character Text Splitter",
+      "description": "Splits the loaded document text into smaller, overlapping chunks using a recursive character strategy. Chunking is necessary so that each piece fits within the embedding model's context window and can be retrieved with precision."
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "You are a helpful assistant"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [
+        1264,
+        112
+      ],
+      "id": "c05812ac-f442-4e53-8298-3bdcfa9bb5fb",
+      "name": "AI Agent",
+      "description": "The retrieval-side AI agent that answers user queries. It receives a chat message, uses the Pinecone Vector Store tool to fetch semantically relevant context from the FAQ knowledge base, and generates a grounded response using the Ollama LLM."
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        1008,
+        112
+      ],
+      "id": "7f0231a2-a9ae-4b63-a59c-c6f5f9210c25",
+      "name": "When chat message received",
+      "description": "Chat webhook trigger that activates the retrieval agent when a user sends a message. This is the entry point for the question-answering side of the RAG pipeline.",
+      "webhookId": "b8641d61-6662-46b9-adcd-a61e1413c6a9"
+    },
+    {
+      "parameters": {
+        "model": "nomic-embed-text:latest"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        1440,
+        544
+      ],
+      "id": "2f6cc3f7-303b-4ad7-bf0f-e6d170fd419a",
+      "name": "Embeddings Ollama1",
+      "description": "Generates query-side vector embeddings during retrieval using the same 'nomic-embed-text:latest' model used during ingestion. Consistent embedding models on both sides ensure accurate semantic similarity matching in Pinecone.",
+      "credentials": {
+        "ollamaApi": {
+          "id": "AIQMPUAxozJxGldE",
+          "name": "Ollama account Real"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "qwen3-coder:480b-cloud",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        1232,
+        336
+      ],
+      "id": "c7d8e279-a8d7-44cc-a934-d25bf0aef9d4",
+      "name": "Ollama Chat Model",
+      "description": "Provides the large language model backbone for the AI Agent. Uses 'qwen3-coder:480b-cloud' running via Ollama to generate natural language responses based on the retrieved FAQ context.",
+      "credentials": {
+        "ollamaApi": {
+          "id": "AIQMPUAxozJxGldE",
+          "name": "Ollama account Real"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "Call this tool to access the policy and FAQ database",
+        "pineconeIndex": {
+          "__rl": true,
+          "value": "demo2",
+          "mode": "list",
+          "cachedResultName": "demo2"
+        },
+        "options": {
+          "pineconeNamespace": "FAQ"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePinecone",
+      "typeVersion": 1.3,
+      "position": [
+        1360,
+        336
+      ],
+      "id": "5172fa5d-4314-422f-b246-bcfb5c18818f",
+      "name": "Pinecone Vector Store1",
+      "description": "Exposes the Pinecone 'demo2' vector store as a callable tool for the AI Agent. When the agent needs to answer a question, it calls this tool to perform a semantic similarity search and retrieve the most relevant FAQ/policy chunks.",
+      "credentials": {
+        "pineconeApi": {
+          "id": "VQPiZIZj6YbRsN3s",
+          "name": "Demo"
+        }
+      }
+    }
+  ],
+  "pinData": {
+    "Google Drive Trigger": [
+      {
+        "json": {
+          "parents": [
+            "1_VuxRXZ-95mmyUzm-1V3j9ByeVRec3Fb"
+          ],
+          "lastModifyingUser": {
+            "displayName": "Arsh Jaiswal",
+            "kind": "drive#user",
+            "me": true,
+            "permissionId": "12227292170084553692",
+            "emailAddress": "arshjaiswal2005@gmail.com",
+            "photoLink": "https://lh3.googleusercontent.com/a/ACg8ocKod2kiColSgLvHVhRWbzfD0j8w2I_j9cRXcwJ2j_KELYtcjQ=s64"
+          },
+          "owners": [
+            {
+              "displayName": "Arsh Jaiswal",
+              "kind": "drive#user",
+              "me": true,
+              "permissionId": "12227292170084553692",
+              "emailAddress": "arshjaiswal2005@gmail.com",
+              "photoLink": "https://lh3.googleusercontent.com/a/ACg8ocKod2kiColSgLvHVhRWbzfD0j8w2I_j9cRXcwJ2j_KELYtcjQ=s64"
+            }
+          ],
+          "permissions": [
+            {
+              "kind": "drive#permission",
+              "id": "12227292170084553692",
+              "type": "user",
+              "emailAddress": "arshjaiswal2005@gmail.com",
+              "role": "owner",
+              "displayName": "Arsh Jaiswal",
+              "photoLink": "https://lh3.googleusercontent.com/a/ACg8ocKod2kiColSgLvHVhRWbzfD0j8w2I_j9cRXcwJ2j_KELYtcjQ=s64",
+              "deleted": false,
+              "pendingOwner": false
+            }
+          ],
+          "spaces": [
+            "drive"
+          ],
+          "capabilities": {
+            "canAcceptOwnership": false,
+            "canAddChildren": false,
+            "canAddMyDriveParent": false,
+            "canChangeCopyRequiresWriterPermission": true,
+            "canChangeItemDownloadRestriction": true,
+            "canChangeSecurityUpdateEnabled": false,
+            "canChangeViewersCanCopyContent": true,
+            "canComment": true,
+            "canCopy": true,
+            "canDelete": true,
+            "canDisableInheritedPermissions": false,
+            "canDownload": true,
+            "canEdit": true,
+            "canEnableInheritedPermissions": true,
+            "canListChildren": false,
+            "canModifyContent": true,
+            "canModifyContentRestriction": true,
+            "canModifyEditorContentRestriction": true,
+            "canModifyOwnerContentRestriction": true,
+            "canModifyLabels": false,
+            "canMoveChildrenWithinDrive": false,
+            "canMoveItemIntoTeamDrive": true,
+            "canMoveItemOutOfDrive": true,
+            "canMoveItemWithinDrive": true,
+            "canReadLabels": false,
+            "canReadRevisions": true,
+            "canRemoveChildren": false,
+            "canRemoveContentRestriction": false,
+            "canRemoveMyDriveParent": true,
+            "canRename": true,
+            "canShare": true,
+            "canTrash": true,
+            "canUntrash": true
+          },
+          "permissionIds": [
+            "12227292170084553692"
+          ],
+          "linkShareMetadata": {
+            "securityUpdateEligible": false,
+            "securityUpdateEnabled": true
+          },
+          "downloadRestrictions": {
+            "itemDownloadRestriction": {
+              "restrictedForReaders": false,
+              "restrictedForWriters": false
+            },
+            "effectiveDownloadRestrictionWithContext": {
+              "restrictedForReaders": false,
+              "restrictedForWriters": false
+            }
+          },
+          "kind": "drive#file",
+          "id": "1YmFaTtwxvMwO99U-fjMuKHBy-bJpNcMe",
+          "name": "Policy and FAQ Document.docx",
+          "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "starred": false,
+          "trashed": false,
+          "explicitlyTrashed": false,
+          "version": "8",
+          "webContentLink": "https://drive.google.com/uc?id=1YmFaTtwxvMwO99U-fjMuKHBy-bJpNcMe&export=download",
+          "webViewLink": "https://docs.google.com/document/d/1YmFaTtwxvMwO99U-fjMuKHBy-bJpNcMe/edit?usp=drivesdk&rtpof=true&sd=true",
+          "iconLink": "https://drive-thirdparty.googleusercontent.com/16/type/application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "hasThumbnail": true,
+          "thumbnailLink": "https://lh3.googleusercontent.com/drive-storage/AJQWtBOJKU3-r_nZPGmyndAoClcxxL5jUE3xuHkwUV93VXA6SrXYWBZYaZCv47d5r5fZJI4nS_RksXk7pqXNLBFTlQn_H9IrftzogHv0XWAU9nJs_J4TLg=s220",
+          "thumbnailVersion": "3",
+          "viewedByMe": true,
+          "viewedByMeTime": "2025-09-19T18:52:29.679Z",
+          "createdTime": "2025-09-19T18:51:54.947Z",
+          "modifiedTime": "2025-09-19T18:51:30.000Z",
+          "modifiedByMeTime": "2025-09-19T18:51:30.000Z",
+          "modifiedByMe": true,
+          "shared": false,
+          "ownedByMe": true,
+          "viewersCanCopyContent": true,
+          "copyRequiresWriterPermission": false,
+          "writersCanShare": true,
+          "originalFilename": "Policy and FAQ Document.docx",
+          "fullFileExtension": "docx",
+          "fileExtension": "docx",
+          "md5Checksum": "ad6b0f7861b3a3dc64fc5fce0a0e2365",
+          "sha1Checksum": "82d799b8e7c8500e7f15bc7054872274757cee9e",
+          "sha256Checksum": "ebf2e01d34ce32b7cd3caa5d55825d4246896c948cc483f8fd7bb43cd1bb0e66",
+          "size": "13461",
+          "quotaBytesUsed": "13461",
+          "headRevisionId": "0B0y2Xypbfd7iMmJOQksvcjFhcEYyQk9mMXlOWDVJOU5pRWNnPQ",
+          "isAppAuthorized": false,
+          "inheritedPermissionsDisabled": false
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Google Drive Trigger": {
+      "main": [
+        [
+          {
+            "node": "Download file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download file": {
+      "main": [
+        [
+          {
+            "node": "Pinecone Vector Store",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Ollama": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Pinecone Vector Store",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Default Data Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Pinecone Vector Store",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recursive Character Text Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "Default Data Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Ollama1": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Pinecone Vector Store1",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pinecone Vector Store1": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "1494c97d-254b-4ffe-84ac-d50d0f5a3705",
+  "meta": {
+    "templateId": "self-building-ai-agent",
+    "templateCredsSetupCompleted": true,
+    "instanceId": "5c1ff5cc8ccaa4d6224655dc765bfbcde69864ac2bad5c0ea50f770ed53c7c78"
+  },
+  "id": "mIpkw8FkGIXSMHIc",
+  "tags": []
+}

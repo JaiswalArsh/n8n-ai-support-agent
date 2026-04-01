@@ -1,0 +1,363 @@
+{
+  "name": "Customer Support",
+  "description": "Automated customer support pipeline that monitors a Gmail inbox every minute, classifies incoming emails using an Ollama LLM, routes customer support emails to an AI agent that retrieves relevant FAQ/policy context from Pinecone, generates a professional reply, and sends it back via Gmail. Non-support emails are silently ignored.",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {},
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -208,
+        424
+      ],
+      "id": "ba5a1377-4650-4e97-bbb7-deabed4bf000",
+      "name": "Gmail Trigger",
+      "description": "Entry point of the customer support pipeline. Polls the Gmail inbox every minute for new unread emails and passes the full email content (including plain text body) downstream for classification and processing.",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "zn8Vq83UTMQkpBEs",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "inputText": "={{ $json.text }}",
+        "categories": {
+          "categories": [
+            {
+              "category": "Customer Support",
+              "description": "An email that is related to helping out a customer. They may be asking questions about our policies, questions about our products or services."
+            },
+            {
+              "category": "Other",
+              "description": "Any email that is not customer support related."
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.textClassifier",
+      "typeVersion": 1.1,
+      "position": [
+        16,
+        424
+      ],
+      "id": "f179c88e-74cb-4440-a3bd-dac865f562d6",
+      "name": "Text Classifier",
+      "description": "Uses the Ollama LLM to classify the email body into one of two categories: 'Customer Support' (product/policy/service questions) or 'Other' (everything else). Routes the execution to the AI Agent branch or the No Operation branch accordingly."
+    },
+    {
+      "parameters": {
+        "model": "qwen3-coder:480b-cloud",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        88,
+        648
+      ],
+      "id": "bfe0babc-36e1-4697-823a-1ea717f4e1e5",
+      "name": "Ollama Chat Model",
+      "description": "Provides the language model for the Text Classifier node. Uses 'qwen3-coder:480b-cloud' running locally via Ollama to perform zero-shot email classification without sending data to external APIs.",
+      "credentials": {
+        "ollamaApi": {
+          "id": "AIQMPUAxozJxGldE",
+          "name": "Ollama account Real"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        504,
+        624
+      ],
+      "id": "5c3920f5-cc4a-43a4-8e1f-c57f87d5d375",
+      "name": "No Operation, do nothing",
+      "description": "Terminal node for non-customer-support emails. Emails classified as 'Other' are routed here and silently dropped with no further processing, preventing unnecessary LLM calls or accidental replies."
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $('Gmail Trigger').item.json.text }}",
+        "options": {
+          "systemMessage": "=#Overview\nYou are a customer support agent for Tech Haven. Your job is to respond to incoming emails with relevant information using your knowledgeBase tool.\n\n#Instructions\n-Your output should be friendly and use emojis\n-Write the email body in a clear, well-structured paragraph format\n-Do not use any formatting symbols such as *, #, _, or markdown (no bold, italic, or underline)\n-Keep the content clean, simple, and professional\n-Ensure proper spacing and readability like a real email response\n-Sign off as Mr.Virus\n\n\n#Output\n- Output only the body content for the email"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        400,
+        16
+      ],
+      "id": "f216802b-ff49-41e1-b4fe-a20e4aa3d060",
+      "name": "AI Agent",
+      "description": "Core response-generation agent for Tech Haven customer support. Receives the full email text, queries the Pinecone knowledge base tool for relevant FAQ and policy context, and composes a friendly, emoji-rich, plain-text email reply. Signs off as 'Mr. Virus'. Output is the email body only, ready for direct sending."
+    },
+    {
+      "parameters": {
+        "model": "qwen3-coder:480b-cloud",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
+      "typeVersion": 1,
+      "position": [
+        368,
+        240
+      ],
+      "id": "81cf922e-4528-43a0-aab1-0535e5a509cb",
+      "name": "Ollama Chat Model1",
+      "description": "Provides the language model backbone for the AI Agent node. Uses 'qwen3-coder:480b-cloud' via Ollama to generate grounded, context-aware email replies based on the retrieved Pinecone FAQ data.",
+      "credentials": {
+        "ollamaApi": {
+          "id": "AIQMPUAxozJxGldE",
+          "name": "Ollama account Real"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "Call this tool to call Policies and FAQ information",
+        "pineconeIndex": {
+          "__rl": true,
+          "value": "demo2",
+          "mode": "list",
+          "cachedResultName": "demo2"
+        },
+        "options": {
+          "pineconeNamespace": "FAQ"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePinecone",
+      "typeVersion": 1.3,
+      "position": [
+        496,
+        240
+      ],
+      "id": "d0745256-335c-4e8e-9c38-376c87ae6d2e",
+      "name": "Pinecone Vector Store",
+      "description": "Exposes the Pinecone 'demo2' vector store (FAQ namespace) as a callable tool for the AI Agent. When the agent needs policy or product information to answer a customer email, it invokes this tool to perform a semantic similarity search and retrieve the most relevant document chunks.",
+      "credentials": {
+        "pineconeApi": {
+          "id": "VQPiZIZj6YbRsN3s",
+          "name": "Demo"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "nomic-embed-text:latest"
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOllama",
+      "typeVersion": 1,
+      "position": [
+        576,
+        448
+      ],
+      "id": "3887ee61-e7f6-49ae-965f-2a172168761a",
+      "name": "Embeddings Ollama",
+      "description": "Generates query-side vector embeddings for the customer's email query using 'nomic-embed-text:latest' via Ollama. Must use the same embedding model as the RAG ingestion pipeline to ensure consistent vector space for accurate semantic retrieval from Pinecone.",
+      "credentials": {
+        "ollamaApi": {
+          "id": "AIQMPUAxozJxGldE",
+          "name": "Ollama account Real"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "reply",
+        "messageId": "={{ $('Gmail Trigger').item.json.id }}",
+        "emailType": "text",
+        "message": "={{ $json.output }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        864,
+        224
+      ],
+      "id": "cc4d1a89-6e39-4e4b-bf38-fd40509ef7f0",
+      "name": "Reply to a message",
+      "description": "Sends the AI-generated email body as a direct reply to the original customer email thread. Uses the Gmail message ID from the trigger to maintain the email thread context. Attribution footer is disabled for a cleaner reply appearance.",
+      "webhookId": "d5ee48c2-8ec0-4157-9990-d87d58a2f33f",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "zn8Vq83UTMQkpBEs",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "pinData": {
+    "Gmail Trigger": [
+      {
+        "json": {
+          "id": "19d4a71b2fa12ada",
+          "threadId": "19d4a71b2fa12ada",
+          "labelIds": [
+            "UNREAD",
+            "IMPORTANT",
+            "CATEGORY_PERSONAL",
+            "INBOX"
+          ],
+          "sizeEstimate": 8943,
+          "headers": {
+            "delivered-to": "Delivered-To: arshjaiswal2005@gmail.com",
+            "received": "Received: from mail-sor-f41.google.com (mail-sor-f41.google.com. [209.85.220.41])\r\n        by mx.google.com with SMTPS id 38308e7fff4ca-38cd2154d66sor1462691fa.10.2026.04.01.12.07.37\r\n        for <arshjaiswal2005@gmail.com>\r\n        (Google Transport Security);\r\n        Wed, 01 Apr 2026 12:07:38 -0700 (PDT)",
+            "subject": "Subject: Request for Assistance Regarding Product/Service Details",
+            "to": "To: arshjaiswal2005@gmail.com",
+            "from": "From: Arsh Jaiswal <arshjaiswal7668@gmail.com>",
+            "date": "Date: Thu, 2 Apr 2026 00:37:18 +0530",
+            "message-id": "Message-ID: <CACEZ1Z4eBEb-XgwZqbTxH+6uBb8N4EWjZYWE3F-bwH0gYFkaOA@mail.gmail.com>",
+            "mime-version": "MIME-Version: 1.0",
+            "content-type": "Content-Type: multipart/alternative; boundary=\"000000000000098581064e6acc7b\""
+          },
+          "html": "<div dir=\"ltr\">Dear Customer Support Team,<br><br>I hope you are doing well.<br><br>I am reaching out to request some clarification and assistance regarding your product/services. I recently explored your offerings and had a few questions that I would appreciate your help with.<br><br>Could you please provide more information on the following:<br><br>- Details about your current products/services and their features<br>- Pricing structure and any available plans or packages<br>- Your refund, cancellation, or return policies<br>- Any ongoing offers, discounts, or promotions<br>- Support options available in case of issues after purchase<br><br>Additionally, I would like to understand the process involved in getting started, including any setup or onboarding steps required.<br><br>I would appreciate it if you could guide me through these points or direct me to relevant resources.<br><br>Thank you for your time and support. I look forward to your response.<br><br>Best regards,<br>ARSH</div>\n",
+          "text": "Dear Customer Support Team,\n\nI hope you are doing well.\n\nI am reaching out to request some clarification and assistance regarding\nyour product/services. I recently explored your offerings and had a few\nquestions that I would appreciate your help with.\n\nCould you please provide more information on the following:\n\n- Details about your current products/services and their features\n- Pricing structure and any available plans or packages\n- Your refund, cancellation, or return policies\n- Any ongoing offers, discounts, or promotions\n- Support options available in case of issues after purchase\n\nAdditionally, I would like to understand the process involved in getting\nstarted, including any setup or onboarding steps required.\n\nI would appreciate it if you could guide me through these points or direct\nme to relevant resources.\n\nThank you for your time and support. I look forward to your response.\n\nBest regards,\nARSH\n",
+          "subject": "Request for Assistance Regarding Product/Service Details",
+          "date": "2026-04-01T19:07:18.000Z",
+          "to": {
+            "value": [
+              {
+                "address": "arshjaiswal2005@gmail.com",
+                "name": ""
+              }
+            ],
+            "text": "arshjaiswal2005@gmail.com"
+          },
+          "from": {
+            "value": [
+              {
+                "address": "arshjaiswal7668@gmail.com",
+                "name": "Arsh Jaiswal"
+              }
+            ],
+            "text": "\"Arsh Jaiswal\" <arshjaiswal7668@gmail.com>"
+          },
+          "messageId": "<CACEZ1Z4eBEb-XgwZqbTxH+6uBb8N4EWjZYWE3F-bwH0gYFkaOA@mail.gmail.com>"
+        },
+        "pairedItem": {
+          "item": 0
+        }
+      }
+    ]
+  },
+  "connections": {
+    "Gmail Trigger": {
+      "main": [
+        [
+          {
+            "node": "Text Classifier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Text Classifier",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text Classifier": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Operation, do nothing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pinecone Vector Store": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings Ollama": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Pinecone Vector Store",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Reply to a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "d6b66cde-1ce7-4df6-9fb7-8f750d52c564",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "5c1ff5cc8ccaa4d6224655dc765bfbcde69864ac2bad5c0ea50f770ed53c7c78"
+  },
+  "id": "lwb1LsFqiWaL38Vr",
+  "tags": []
+}
